@@ -2,15 +2,34 @@ import os
 import json
 import uuid
 import shutil
+import base64
+import datetime
+import cv2
+import numpy as np
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from pydantic import BaseModel
 
 from backend.database import get_db
-from backend.models import User, WasteRecord
+from backend.models import User, WasteRecord, Violation, CameraLog
 from backend.schemas import WasteRecordResponse
 from backend.ml.inference import WasteClassifier, WASTE_METADATA
 from backend.config import settings
+
+def detect_human_face(image_path: str) -> bool:
+    """Uses OpenCV's Haar Cascade to detect human faces in an image."""
+    try:
+        frame = cv2.imread(image_path)
+        if frame is None:
+            return False
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
+        faces = face_cascade.detectMultiScale(gray, 1.1, 4)
+        return len(faces) > 0
+    except Exception as e:
+        print(f"Face detection Haar Cascade error: {e}")
+        return False
 
 # Try to import google-generativeai for the reuse assistant
 try:

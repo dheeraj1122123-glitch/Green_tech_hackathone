@@ -52,6 +52,7 @@ class WasteRecordResponse(WasteRecordCreate):
     id: int
     user_id: Optional[int] = None
     image_url: Optional[str] = None
+    error_message: Optional[str] = None
     created_at: datetime.datetime
 
     class Config:

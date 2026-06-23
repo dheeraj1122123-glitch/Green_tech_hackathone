@@ -97,21 +97,31 @@ export default function CitizenDashboard() {
   };
 
   // --- WEBCAM CONTROL LOGIC ---
+  useEffect(() => {
+    if (webcamActive && streamRef.current && videoRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch((err) => {
+        console.error("Error playing video stream:", err);
+      });
+    }
+  }, [webcamActive]);
+
   const startWebcam = async () => {
     setPreviewUrl(null);
     setResult(null);
     setUploadFile(null);
     try {
+      if (typeof window === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Webcam access is not supported on this browser or connection. Please verify camera permissions or run the site via localhost or HTTPS.");
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480, facingMode: "environment" }
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
       setWebcamActive(true);
     } catch (err) {
+      console.error("Webcam error:", err);
       alert("Unable to access local webcam. Please verify camera permissions.");
     }
   };
@@ -507,6 +517,7 @@ export default function CitizenDashboard() {
                         className="w-full h-full object-cover transform scale-x-[-1]"
                         playsInline 
                         muted 
+                        autoPlay
                       />
                       <canvas 
                         ref={canvasRef} 

@@ -126,24 +126,34 @@ export default function AdminDashboard() {
   };
 
   // --- CCTV STREAM IMPLEMENTATION ---
+  useEffect(() => {
+    if (cctvStreaming && streamRef.current && videoRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch((err) => {
+        console.error("Error playing CCTV stream:", err);
+      });
+    }
+  }, [cctvStreaming]);
+
   const launchCctvStream = async (cameraId: string) => {
     stopCctvStream();
     setActiveCctvCam(cameraId);
     setViolationAlert(null);
     try {
+      if (typeof window === "undefined" || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        alert("Webcam access is not supported on this browser or connection. Please verify camera permissions or run the site via localhost or HTTPS.");
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 640, height: 480 }
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
       setCctvStreaming(true);
       
       // Send frames to backend YOLO detect endpoint
       cctvTimerRef.current = setInterval(processCctvFrame, 1000);
     } catch (e) {
+      console.error("CCTV error:", e);
       alert("Unable to open CCTV local channel. Access webcam permissions.");
     }
   };
@@ -464,7 +474,7 @@ export default function AdminDashboard() {
                       Live Feed Ingress Channel: {activeCctvCam}
                     </span>
                     <div className="relative aspect-video bg-black rounded-2xl overflow-hidden border border-red-500/30">
-                      <video ref={videoRef} className="w-full h-full object-cover" playsInline muted />
+                      <video ref={videoRef} className="w-full h-full object-cover" playsInline muted autoPlay />
                       <canvas ref={canvasRef} className="absolute top-0 left-0 w-full h-full object-cover pointer-events-none" />
                     </div>
                     <div className="flex justify-between items-center text-xs text-gray-300">
