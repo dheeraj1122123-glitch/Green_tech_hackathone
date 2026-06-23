@@ -198,8 +198,14 @@ async def classify_waste(
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
         
-    # Classify the image
-    classification = classifier.classify_image(file_path)
+    # Classify the image with the trained TrashNet model. Do not fabricate a result
+    # if the model is missing or inference fails.
+    try:
+        classification = classifier.classify_image(file_path)
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"Image classification failed: {str(e)}")
     waste_name = classification["waste_name"]
     
     # Generate reuse suggestions via Gemini LLM or Local rules engine
@@ -306,4 +312,3 @@ def detect_live_frame(payload: FramePayload, db: Session = Depends(get_db)):
         return results
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Frame processing failed: {str(e)}")
-

@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Upload, Camera, Leaf, Trash2, Award, History, 
-  MapPin, ShoppingBag, Send, Bot, CheckCircle2, ChevronRight, HelpCircle, Video, Play, Square
+  MapPin, ShoppingBag, Send, Bot, CheckCircle2, ChevronRight, HelpCircle, Video, Play, Square, AlertTriangle, Loader2
 } from "lucide-react";
 
 export default function CitizenDashboard() {
@@ -18,6 +18,7 @@ export default function CitizenDashboard() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [classifying, setClassifying] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
   
   // Webcam & YOLO Stream states
   const [webcamActive, setWebcamActive] = useState(false);
@@ -73,10 +74,8 @@ export default function CitizenDashboard() {
         setHistory(data);
       }
     } catch (e) {
-      setHistory([
-        { id: 1, waste_name: "Plastic Water Bottle", category: "Recyclable", confidence: 0.94, carbon_impact: 1.5, created_at: "2026-06-22T12:00:00Z" },
-        { id: 2, waste_name: "Cardboard Packing Box", category: "Recyclable", confidence: 0.88, carbon_impact: 1.0, created_at: "2026-06-21T09:30:00Z" }
-      ]);
+      console.warn("History API unavailable", e);
+      setHistory([]);
     }
   };
 
@@ -88,11 +87,8 @@ export default function CitizenDashboard() {
         setRewards(data);
       }
     } catch (e) {
-      setRewards([
-        { id: 1, title: "Reusable Bamboo Mug", description: "Keep your drinks warm sustainably.", credit_cost: 100, stock: 50 },
-        { id: 2, title: "10% Discount Eco-Store Coupon", description: "Redeem at our partner stores.", credit_cost: 50, stock: 100 },
-        { id: 3, title: "Plant A Tree Certificate", description: "We will plant a real tree in your name.", credit_cost: 250, stock: 200 }
-      ]);
+      console.warn("Rewards API unavailable", e);
+      setRewards([]);
     }
   };
 
@@ -171,6 +167,7 @@ export default function CitizenDashboard() {
   const triggerClassification = async (file: File) => {
     const formData = new FormData();
     formData.append("file", file);
+    setScanError(null);
 
     try {
       const token = localStorage.getItem("token");
@@ -188,30 +185,12 @@ export default function CitizenDashboard() {
         localStorage.setItem("green_credits", newCredits.toString());
         fetchHistory();
       } else {
-        throw new Error();
+        const errorBody = await res.json().catch(() => null);
+        throw new Error(errorBody?.detail || "Classification failed. Check that the backend is running and the TrashNet model is trained.");
       }
     } catch (err) {
-      // Mock Fallback if server is down
-      const mockResult = {
-        waste_name: "Plastic Bottle",
-        category: "Recyclable",
-        confidence: 0.94,
-        material_type: "PET Plastic",
-        recyclability: true,
-        carbon_impact: 1.5,
-        disposal_method: "Rinse and place in Yellow Bin.",
-        nearby_recycling_method: "Processed at City Center Green Plastics Facility.",
-        estimated_value: 0.12,
-        upcycling_ideas: JSON.stringify({
-          diy_ideas: "Self-watering planter.",
-          composting_guide: "Not compostable.",
-          craft_ideas: "Piggy bank, flower designs."
-        })
-      };
-      setResult(mockResult);
-      const newCredits = credits + 10;
-      setCredits(newCredits);
-      localStorage.setItem("green_credits", newCredits.toString());
+      setResult(null);
+      setScanError(err instanceof Error ? err.message : "Classification failed.");
     } finally {
       setClassifying(false);
     }
@@ -264,7 +243,8 @@ export default function CitizenDashboard() {
         body: JSON.stringify({
           image_b64: imgB64,
           camera_id: "CITIZEN-WEBCAM",
-          location: "Mobile Scanner"
+          location: "Mobile Scanner",
+          frame_count: Date.now()
         })
       });
 
@@ -303,7 +283,8 @@ export default function CitizenDashboard() {
         }
       }
     } catch (e) {
-      console.warn("Live YOLO connection failed.");
+      setViolationAlert("Live classifier unavailable. Start the backend and train the TrashNet model first.");
+      stopLiveYolo();
     }
   };
 
@@ -314,6 +295,7 @@ export default function CitizenDashboard() {
       setUploadFile(file);
       setPreviewUrl(URL.createObjectURL(file));
       setResult(null);
+      setScanError(null);
       stopWebcam();
     }
   };
@@ -345,13 +327,11 @@ export default function CitizenDashboard() {
         setCredits(credits - cost);
         localStorage.setItem("green_credits", (credits - cost).toString());
       } else {
-        throw new Error();
+        const errorBody = await res.json().catch(() => null);
+        throw new Error(errorBody?.detail || "Reward redemption failed.");
       }
     } catch (e) {
-      const mockCode = `EWR-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-      setRedemptionCode(mockCode);
-      setCredits(credits - cost);
-      localStorage.setItem("green_credits", (credits - cost).toString());
+      alert(e instanceof Error ? e.message : "Reward redemption failed.");
     }
   };
 
@@ -471,7 +451,7 @@ export default function CitizenDashboard() {
                     <span className="text-xs font-bold text-forest-400 uppercase tracking-widest">Image Recognition</span>
                     <h2 className="text-2xl font-extrabold text-white font-outfit">AI Waste Classification</h2>
                     <p className="text-xs text-gray-300 leading-relaxed">
-                      Upload a snapshot or activate your **Live Webcam Stream** to track waste shapes in real-time. Bounding boxes and labels are calculated directly using YOLOv8.
+                      Upload a snapshot or use the live webcam. Results come from the trained TrashNet classifier, so every label shown here is produced by the backend model.
                     </p>
                     
                     <div className="flex gap-3 mt-2">
@@ -500,13 +480,21 @@ export default function CitizenDashboard() {
                       <button
                         onClick={handleClassify}
                         disabled={classifying}
-                        className="bg-gradient-to-r from-forest-500 to-emerald-600 hover:from-forest-400 hover:to-emerald-500 text-white font-bold py-2.5 px-6 rounded-2xl text-xs transition-all shadow-md transform active:scale-95"
+                        className="bg-forest-500 hover:bg-forest-400 disabled:bg-forest-900 disabled:text-gray-500 text-white font-bold py-2.5 px-6 rounded-2xl text-xs transition-all shadow-md transform active:scale-95 flex items-center gap-2"
                       >
+                        {classifying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         {classifying ? "Classifying..." : "Analyze Image"}
                       </button>
                     )}
                   </div>
                 </div>
+
+                {scanError && (
+                  <div className="bg-red-950/50 border border-red-500/30 text-red-200 px-5 py-4 rounded-2xl text-xs font-semibold flex items-center gap-3">
+                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                    <span>{scanError}</span>
+                  </div>
+                )}
 
                 {/* Webcam Panel */}
                 {webcamActive && (
@@ -543,19 +531,19 @@ export default function CitizenDashboard() {
                         }`}
                       >
                         {liveYoloActive ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                        {liveYoloActive ? "Stop YOLO Stream" : "Run Live YOLOv8 Tracker"}
+                        {liveYoloActive ? "Stop Live Scanner" : "Run Live TrashNet Scanner"}
                       </button>
                     </div>
 
                     {liveYoloActive && (
                       <div className="grid grid-cols-2 gap-4 max-w-2xl mx-auto w-full bg-forest-950/40 p-4 rounded-2xl border border-forest-500/15 text-xs text-gray-300">
                         <div>
-                          <span>Objects Tracked:</span>
-                          <span className="font-bold text-white block font-mono text-sm">{objectCount} items</span>
+                          <span>Frames Classified:</span>
+                          <span className="font-bold text-white block font-mono text-sm">{objectCount ? "Active" : "Waiting"}</span>
                         </div>
                         <div>
-                          <span>Trash Area Density:</span>
-                          <span className="font-bold text-white block font-mono text-sm">{density} units</span>
+                          <span>Model Mode:</span>
+                          <span className="font-bold text-white block font-mono text-sm">TrashNet</span>
                         </div>
                       </div>
                     )}
@@ -668,6 +656,11 @@ export default function CitizenDashboard() {
                 )}
 
                 <div className="grid md:grid-cols-3 gap-6">
+                  {rewards.length === 0 && (
+                    <div className="md:col-span-3 bg-forest-950/30 border border-forest-500/15 rounded-2xl p-8 text-center text-xs text-gray-400">
+                      Rewards are loaded from the backend. Start the API or add real rewards to the database.
+                    </div>
+                  )}
                   {rewards.map((reward) => (
                     <div 
                       key={reward.id} 
